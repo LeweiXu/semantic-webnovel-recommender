@@ -40,6 +40,13 @@ class ReadingItem(BaseModel):
     synopsis: str = ""
 
 
+class YurifiedInfo(BaseModel):
+    status: str  # "rewriting" | "complete"
+    rewritten: int = 0
+    total: int = 0
+    tier: str = ""
+
+
 class ShelfItem(BaseModel):
     id: str  # route id: metadata slug or raw browse path
     title: str
@@ -56,6 +63,7 @@ class ShelfItem(BaseModel):
     tags: list[str] = []
     synopsis: str = ""
     archived: bool = False  # in the Archive rather than the main Library list
+    yurified: YurifiedInfo | None = None
 
 
 class ArchiveIn(BaseModel):

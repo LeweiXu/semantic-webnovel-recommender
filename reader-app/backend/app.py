@@ -44,7 +44,7 @@ from schemas import (
     ArchiveIn, BookmarkIn, BookmarkOut, BrowseListing, ChapterPatternIn, ChapterPatternOut,
     ChapterPatternPreviewIn, ChapterStub, DefineOut, JoinLinesOut, NovelDetail,
     FileMetaIn, FileMetaOut, FileOpOut, ProgressIn, ProgressOut, ReadingItem, RenameIn, SearchItem,
-    ShelfItem, SimplifyOut,
+    ShelfItem, SimplifyOut, YurifiedInfo,
 )
 
 app = FastAPI(title="Webnovel Reader", version="1.0")
@@ -251,6 +251,18 @@ def shelf(username: str = Depends(current_user)) -> list[ShelfItem]:
         # A raw file / doc lives on disk already; a "novel" is only usable once
         # its metadata record has a downloaded file (still downloading otherwise).
         downloaded = kind != "novel" or (record is not None and record.downloaded)
+        yurified = None
+        if record is not None and isinstance(record.yurified, dict):
+            yurified = YurifiedInfo(**record.yurified)
+        elif record is not None and (record.file or "").startswith("uploads/yurified/"):
+            yurified = YurifiedInfo(
+                status="complete",
+                rewritten=record.chapter_count or 0,
+                total=record.chapter_count or 0,
+            )
+        total = prog.get("total")
+        if record is not None and yurified is not None and record.chapter_count:
+            total = record.chapter_count
         items.append(ShelfItem(
             id=id,
             title=entry.get("title") or (record.title if record else id),
@@ -261,12 +273,13 @@ def shelf(username: str = Depends(current_user)) -> list[ShelfItem]:
             downloaded=downloaded,
             url=url,
             position=int(prog.get("position", 0)),
-            total=prog.get("total"),
+            total=total,
             updated=prog.get("updated", ""),
             added=entry.get("added", ""),
             tags=list(record.tags[:8]) if record else [],
             synopsis=(record.synopsis or "") if record else "",
             archived=id in archived,
+            yurified=yurified,
         ))
     # Recently read floats to the top, then recently added.
     items.sort(key=lambda it: it.updated or it.added, reverse=True)

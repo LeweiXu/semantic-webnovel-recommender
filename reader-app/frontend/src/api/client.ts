@@ -43,6 +43,13 @@ export interface ReadingItem {
   synopsis: string;
 }
 
+export interface YurifiedInfo {
+  status: "rewriting" | "complete";
+  rewritten: number;
+  total: number;
+  tier: string;
+}
+
 export interface ShelfItem {
   id: string;
   title: string;
@@ -59,6 +66,7 @@ export interface ShelfItem {
   tags: string[];
   synopsis: string;
   archived: boolean; // in the Archive rather than the main Library list
+  yurified?: YurifiedInfo | null;
 }
 
 export interface SearchItem {

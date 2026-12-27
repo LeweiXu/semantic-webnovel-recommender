@@ -1943,6 +1943,15 @@ input[type="range"]::-moz-range-thumb {
   color: var(--ink-soft);
   background: var(--surface-raised);
 }
+.lib-tag-yurified {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  font-weight: 500;
+}
+.lib-tag-yurified.is-rewriting {
+  border-style: dashed;
+}
 .lib-card-wrap { position: relative; display: flex; }
 .lib-card-wrap .lib-card { flex: 1; }
 .lib-card-remove {

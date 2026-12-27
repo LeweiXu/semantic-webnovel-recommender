@@ -50,6 +50,7 @@ class NovelRecord:
     source: str = "full"          # "full" | "meta"
     file: str | None = None       # repo-relative .txt path; None if not downloaded
     content_hash: str = ""        # sha1 of embed_text(); set in __post_init__
+    yurified: dict | None = None  # {"status": "rewriting"|"complete", "rewritten": int, "total": int, "tier": str}
 
     def __post_init__(self) -> None:
         if not self.content_hash:

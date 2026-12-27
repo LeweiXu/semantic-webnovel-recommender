@@ -21,11 +21,11 @@ from scripts.repo_paths import store_dirs
 import browse
 import chapter_patterns
 
-# Small LRU of parsed chapter lists keyed by novel url. A median novel is
-# ~300k chars; parsing it on every chapter request would be wasteful, so keep a
-# few recently-opened novels in memory.
+# Small LRU of parsed chapter lists keyed by novel url, stored alongside the
+# source file's mtime_ns so live overwrites (e.g. Yurifier chapter syncs)
+# refresh automatically without restarting the backend.
 _CACHE_SIZE = 6
-_chapter_cache: "OrderedDict[str, list[Chapter]]" = OrderedDict()
+_chapter_cache: "OrderedDict[str, tuple[int, list[Chapter]]]" = OrderedDict()
 _cache_lock = threading.Lock()
 
 # load_all() scans every category's metadata.jsonl (~10k records), which is too
@@ -114,12 +114,13 @@ def record_for_url(url: str) -> NovelRecord | None:
 
 
 def chapters_for(url: str, record: NovelRecord) -> list[Chapter]:
+    path = local_path(record)
+    mtime_ns = path.stat().st_mtime_ns if (path and path.exists()) else -1
     with _cache_lock:
         cached = _chapter_cache.get(url)
-        if cached is not None:
+        if cached is not None and cached[0] == mtime_ns:
             _chapter_cache.move_to_end(url)
-            return cached
-    path = local_path(record)
+            return cached[1]
     pattern = chapter_patterns.get(url)
     if not (path and path.exists()):
         chapters = []
@@ -128,7 +129,7 @@ def chapters_for(url: str, record: NovelRecord) -> list[Chapter]:
     else:
         chapters = local_chapters(path, pattern, chapter_patterns.effective_patterns())
     with _cache_lock:
-        _chapter_cache[url] = chapters
+        _chapter_cache[url] = (mtime_ns, chapters)
         _chapter_cache.move_to_end(url)
         while len(_chapter_cache) > _CACHE_SIZE:
             _chapter_cache.popitem(last=False)
@@ -219,10 +220,14 @@ def resolve_path(rawid: str) -> ResolvedNovel | None:
     if not path.is_file() or browse.classify(path) != "text":
         return None
 
+    mtime_ns = path.stat().st_mtime_ns
     with _cache_lock:
-        chapters = _chapter_cache.get(rawid)
-        if chapters is not None:
+        cached = _chapter_cache.get(rawid)
+        if cached is not None and cached[0] == mtime_ns:
             _chapter_cache.move_to_end(rawid)
+            chapters = cached[1]
+        else:
+            chapters = None
     if chapters is None:
         chapters = (
             fallback_chapters(read_text_smart(path))
@@ -234,7 +239,7 @@ def resolve_path(rawid: str) -> ResolvedNovel | None:
             )
         )
         with _cache_lock:
-            _chapter_cache[rawid] = chapters
+            _chapter_cache[rawid] = (mtime_ns, chapters)
             _chapter_cache.move_to_end(rawid)
             while len(_chapter_cache) > _CACHE_SIZE:
                 _chapter_cache.popitem(last=False)

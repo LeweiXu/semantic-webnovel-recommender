@@ -19,6 +19,7 @@ from webnovel.library import chapters_from_text, decode_text, detect_language
 
 import backup
 import novels
+import user_library
 
 UPLOADS_CATEGORY = "uploads"
 
@@ -242,11 +243,120 @@ def resync_record(old_rel: str, new_rel: str | None) -> bool:
     return True
 
 
+def sync_yurified(
+    entries: list[dict],
+    *,
+    default_username: str = "lingwei",
+    sync: bool = True,
+) -> list[dict]:
+    """Upsert metadata and shelf entries for .txt files under library/uploads/yurified/.
+
+    Each entry expects ``file`` (e.g. ``"uploads/yurified/<slug>.txt"``) plus
+    optional ``title``, ``author``, ``status`` (``"rewriting"`` or ``"complete"``),
+    ``rewritten`` (int), ``total`` (int), ``tier`` (str), and ``username``.
+    Keeps a stable ``upload:<file>`` URL across incremental chapter updates so
+    reading progress and bookmarks are preserved.
+    """
+    root = category_dir(UPLOADS_CATEGORY)
+    records = load_category(UPLOADS_CATEGORY)
+    results: list[dict] = []
+    changed = False
+
+    for item in entries:
+        rel = str(item.get("file", "")).strip().lstrip("/")
+        if not rel.startswith(f"{UPLOADS_CATEGORY}/") or not rel.endswith(".txt"):
+            continue
+        sub = rel[len(UPLOADS_CATEGORY) + 1:]
+        sub_parts = Path(sub).parts
+        if any(part in ("", ".", "..") for part in sub_parts):
+            continue
+        path = root / sub
+        if not path.is_file():
+            continue
+
+        raw = path.read_bytes()
+        text = decode_text(raw)
+        chapters = chapters_from_text(text)
+        guess = detect(path.name, raw)
+
+        url = f"upload:{rel}"
+        existing = records.get(url)
+        yuri_status = "complete" if item.get("status") == "complete" else "rewriting"
+        rewritten = int(item.get("rewritten") or 0)
+        total = int(item.get("total") or 0)
+        tier = str(item.get("tier") or "").strip()
+        yurified_meta = {
+            "status": yuri_status,
+            "rewritten": rewritten,
+            "total": total,
+            "tier": tier,
+        }
+
+        title = (str(item.get("title") or "").strip()
+                 or (existing.title if existing else "")
+                 or guess["title"])
+        author = (str(item.get("author") or "").strip()
+                  or (existing.author if existing else "")
+                  or guess["author"])
+        synopsis = (str(item.get("synopsis") or "").strip()
+                    or (existing.synopsis if existing else "")
+                    or guess["synopsis"])
+        tags = list(existing.tags) if existing else []
+        if "yurified" not in [t.lower() for t in tags]:
+            tags.insert(0, "yurified")
+
+        now = datetime.now()
+        record = NovelRecord(
+            url=url,
+            category=UPLOADS_CATEGORY,
+            title=title,
+            author=author,
+            status="完结" if yuri_status == "complete" else "连载",
+            upload_date=existing.upload_date if existing else now.strftime("%Y年%m月%d日 %H:%M:%S"),
+            year_month=existing.year_month if existing else now.strftime("%Y-%m"),
+            chapter_count=len(chapters),
+            synopsis=synopsis,
+            tags=tags,
+            source="full",
+            file=rel,
+            yurified=yurified_meta,
+        )
+        records[url] = record
+        novels.invalidate(url)
+        changed = True
+
+        slug = f"{UPLOADS_CATEGORY}/{path.stem}"
+        username = str(item.get("username") or default_username).strip()
+        if username:
+            lib = user_library.load(username)
+            if slug not in lib["removed"]:
+                lang = detect_language("".join(ch.body for ch in chapters[:3])[:2000])
+                user_library.add(
+                    username, slug, url=url, title=record.title,
+                    kind="novel", language=lang, unarchive=False,
+                )
+
+        results.append({
+            "id": slug,
+            "url": url,
+            "title": record.title,
+            "chapter_count": record.chapter_count,
+            "yurified": yurified_meta,
+        })
+
+    if changed:
+        write_category(UPLOADS_CATEGORY, records)
+        if sync:
+            backup.schedule()
+    return results
+
+
 # ── Server-side CLI, used by scripts/epub_to_txt.py over ssh ─────────────────
 #
-#   python reader-app/backend/upload_api.py names           JSON list of what's here
-#   python reader-app/backend/upload_api.py import <dir>    save <dir>/manifest.json books
-#   python reader-app/backend/upload_api.py move <plan>     reorganise existing uploads
+#   python reader-app/backend/upload_api.py names                  JSON list of what's here
+#   python reader-app/backend/upload_api.py import <dir>           save <dir>/manifest.json books
+#   python reader-app/backend/upload_api.py move <plan>            reorganise existing uploads
+#   python reader-app/backend/upload_api.py sync-yurified <file>   upsert yurified drafts + shelf
 #
 # Run from the repo root with PYTHONPATH=.:reader-app/backend. Each command
 # ends with one backup sync instead of one per book.
@@ -329,13 +439,16 @@ def _cli_move(plan_path: Path) -> list[str]:
 
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
-    if not args or args[0] not in {"names", "import", "move"}:
-        print("usage: upload_api.py names | import <dir> | move <plan.json>", file=sys.stderr)
+    if not args or args[0] not in {"names", "import", "move", "sync-yurified"}:
+        print("usage: upload_api.py names | import <dir> | move <plan.json> | sync-yurified <manifest.json>", file=sys.stderr)
         return 2
     if args[0] == "names":
         result = _cli_names()
     elif args[0] == "import":
         result = _cli_import(Path(args[1]))
+    elif args[0] == "sync-yurified":
+        manifest = json.loads(Path(args[1]).read_text(encoding="utf-8"))
+        result = sync_yurified(manifest, sync=False)
     else:
         result = _cli_move(Path(args[1]))
     if args[0] != "names":

@@ -134,6 +134,13 @@ function DownloadingCard({
   );
 }
 
+function yurifiedLabel(y: NonNullable<ShelfItem["yurified"]>): string {
+  if (y.status === "rewriting") {
+    return y.total > 0 ? `Yurified · ${y.rewritten}/${y.total}` : "Yurified · Rewriting";
+  }
+  return "Yurified";
+}
+
 // One novel on the shelf. `actions` are the small round buttons in the
 // top-right corner (archive / unarchive, remove), shown on hover.
 function ShelfCard({
@@ -145,6 +152,10 @@ function ShelfCard({
   onOpen: () => void;
   actions: { label: string; icon: JSX.Element; onClick: () => void }[];
 }) {
+  const yuri = item.yurified ?? null;
+  const visibleTags = (item.tags ?? []).filter(
+    (t) => !(yuri && t.toLowerCase() === "yurified"),
+  );
   return (
     <div className="lib-card-wrap">
       <button className="lib-card" onClick={() => onOpen()}>
@@ -157,9 +168,16 @@ function ShelfCard({
           </span>
         </div>
         {item.synopsis && <p className="lib-card-synopsis">{item.synopsis}</p>}
-        {(item.tags ?? []).length > 0 && (
+        {(yuri || visibleTags.length > 0) && (
           <div className="lib-card-tags">
-            {(item.tags ?? []).slice(0, 4).map((t) => (
+            {yuri && (
+              <span
+                className={`lib-tag lib-tag-yurified${yuri.status === "rewriting" ? " is-rewriting" : ""}`}
+              >
+                {yurifiedLabel(yuri)}
+              </span>
+            )}
+            {visibleTags.slice(0, yuri ? 3 : 4).map((t) => (
               <span key={t} className="lib-tag">{t}</span>
             ))}
           </div>

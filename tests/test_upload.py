@@ -176,5 +176,71 @@ class BackupTests(unittest.TestCase):
             self.assertFalse(backup.sync(Path(directory)))
 
 
+class YurifiedSyncTests(unittest.TestCase):
+    def test_sync_yurified_upserts_record_and_shelf_and_refreshes_cache(self) -> None:
+        import os
+        import novels
+        import user_library
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            lib_root = root / "library"
+            data_dir = root / "data"
+            yuri_dir = lib_root / "uploads" / "yurified"
+            yuri_dir.mkdir(parents=True)
+            book = yuri_dir / "demo_gl.txt"
+            book.write_text("第1章 初遇\n\n第一段。\n", encoding="utf-8")
+
+            a, b, c = _library(lib_root)
+            with a, b, c, \
+                 patch.object(user_library, "LIBRARY_DIR", data_dir / "user_library"), \
+                 patch.object(novels, "local_path", lambda rec: lib_root / rec.file if rec.file else None):
+                first = upload_api.sync_yurified([{
+                    "file": "uploads/yurified/demo_gl.txt",
+                    "title": "测试书",
+                    "author": "某作者",
+                    "status": "rewriting",
+                    "rewritten": 1,
+                    "total": 10,
+                    "tier": "tier2",
+                    "username": "lingwei",
+                }], sync=False)
+                self.assertEqual(len(first), 1)
+                self.assertEqual(first[0]["id"], "uploads/demo_gl")
+                self.assertEqual(first[0]["yurified"]["status"], "rewriting")
+                self.assertEqual(first[0]["yurified"]["rewritten"], 1)
+
+                shelf = user_library.load("lingwei")
+                self.assertIn("uploads/demo_gl", shelf["items"])
+
+                rec = store.load_category("uploads")["upload:uploads/yurified/demo_gl.txt"]
+                self.assertEqual(rec.status, "连载")
+                self.assertIn("yurified", rec.tags)
+                self.assertEqual(len(novels.chapters_for(rec.url, rec)), 1)
+
+                # Overwrite with a second chapter and bump mtime: chapter cache refreshes without manual invalidate.
+                book.write_text("第1章 初遇\n\n第一段。\n\n第2章 重逢\n\n第二段。\n", encoding="utf-8")
+                stat = book.stat()
+                os.utime(book, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
+                self.assertEqual(len(novels.chapters_for(rec.url, rec)), 2)
+
+                # Re-sync as complete preserves url and updates progress metadata.
+                second = upload_api.sync_yurified([{
+                    "file": "uploads/yurified/demo_gl.txt",
+                    "title": "测试书",
+                    "author": "某作者",
+                    "status": "complete",
+                    "rewritten": 10,
+                    "total": 10,
+                    "tier": "tier2",
+                    "username": "lingwei",
+                }], sync=False)
+                self.assertEqual(second[0]["url"], first[0]["url"])
+                rec2 = store.load_category("uploads")[rec.url]
+                self.assertEqual(rec2.status, "完结")
+                self.assertEqual(rec2.yurified["status"], "complete")
+                self.assertEqual(rec2.chapter_count, 2)
+
+
 if __name__ == "__main__":
     unittest.main()

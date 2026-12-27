@@ -15,7 +15,7 @@ from pathlib import Path
 
 from recsys.store import NovelRecord, load_category, upsert_category, write_category
 from scripts.repo_paths import category_dir
-from webnovel.library import chapters_from_text, decode_text, detect_language
+from webnovel.library import chapters_from_text, decode_text, detect_language, local_synopsis
 
 import backup
 import novels
@@ -53,7 +53,7 @@ def _parse_filename(stem: str) -> tuple[str, str, str]:
 def _guess_synopsis(text: str, chapters) -> str:
     """A rough synopsis: the front matter before chapter one, else the opening."""
     if chapters and chapters[0].title == "Front matter":
-        return chapters[0].body.strip()[:400]
+        return chapters[0].body.strip()[:4000]
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     return " ".join(lines[:3])[:400]
 
@@ -323,7 +323,9 @@ def sync_yurified(
                   or (orig.author if orig and orig.author else "")
                   or (existing.author if existing else "")
                   or guess["author"])
+        file_syn = local_synopsis(path)
         synopsis = (str(item.get("synopsis") or "").strip()
+                    or (file_syn.body if file_syn else "")
                     or (existing.synopsis if existing else "")
                     or (orig.synopsis if orig and orig.synopsis else "")
                     or guess["synopsis"])
@@ -340,7 +342,7 @@ def sync_yurified(
             status="完结" if yuri_status == "complete" else "连载",
             upload_date=existing.upload_date if existing else now.strftime("%Y年%m月%d日 %H:%M:%S"),
             year_month=existing.year_month if existing else now.strftime("%Y-%m"),
-            chapter_count=len(chapters),
+            chapter_count=rewritten_body or len(chapters),
             synopsis=synopsis,
             tags=tags,
             source="full",

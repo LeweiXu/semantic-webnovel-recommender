@@ -291,6 +291,36 @@ class YurifiedSyncTests(unittest.TestCase):
                 self.assertEqual(synced2[0]["yurified"]["status"], "complete")
                 self.assertEqual((synced2[0]["yurified"]["rewritten"], synced2[0]["yurified"]["total"]), (3, 3))
 
+    def test_resolve_file_and_full_yurified_synopsis(self) -> None:
+        import novels
+        from webnovel.library import local_synopsis
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            lib_root = root / "library"
+            yuri_dir = lib_root / "uploads" / "Yurify"
+            yuri_dir.mkdir(parents=True)
+            long_syn = "这是一段很长的百合改写文案。" * 50  # > 700 chars
+            book = yuri_dir / "长文案书_作者_完结.txt"
+            book.write_text(
+                f"标题：长文案书\n作者：作者\n状态：完结\n\n{long_syn}\n\n{'═' * 40}\n\n第1章 初遇\n\n正文。\n",
+                encoding="utf-8",
+            )
+            syn = local_synopsis(book)
+            self.assertIsNotNone(syn)
+            self.assertEqual(syn.body, long_syn)
+
+            a, b, c = _library(lib_root)
+            with a, b, c, \
+                 patch.object(novels, "local_path", lambda rec: lib_root / rec.file if rec.file else None), \
+                 patch.object(novels, "_records", lambda: store.load_category("uploads")):
+                upload_api.sync_yurified(None, sync=False)
+                resolved = novels.resolve_file("uploads/Yurify/长文案书_作者_完结.txt")
+                self.assertIsNotNone(resolved)
+                self.assertIsNotNone(resolved.record)
+                self.assertEqual(resolved.synopsis, long_syn)
+                self.assertEqual(resolved.id, "uploads/长文案书_作者_完结")
+
 
 if __name__ == "__main__":
     unittest.main()

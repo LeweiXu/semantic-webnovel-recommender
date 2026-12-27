@@ -510,9 +510,11 @@ def _resolve_or_404(nid: str):
     #  2. a raw browse path like "GL/foo.txt" (the file explorer), or
     #  3. a legacy base64 url id (keeps old shared links working; no "/").
     resolved = novels.resolve_slug(nid)
-    # A browse path to a metadata-backed file (e.g. an upload "uploads/foo.txt")
-    # carries the extension; its slug drops it. Try that so the reader shows the
-    # record's metadata instead of a bare record-less read.
+    # A browse path to a metadata-backed file (e.g. "uploads/foo.txt" or
+    # "uploads/Yurify/foo.txt") carries the extension and optional subfolder.
+    # Match its record before falling back to a bare record-less read.
+    if resolved is None:
+        resolved = novels.resolve_file(nid)
     if resolved is None and "." in nid.rsplit("/", 1)[-1]:
         resolved = novels.resolve_slug(nid.rsplit(".", 1)[0])
     if resolved is None:

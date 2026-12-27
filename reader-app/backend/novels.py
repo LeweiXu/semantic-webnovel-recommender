@@ -236,6 +236,17 @@ def resolve_slug(slug: str) -> ResolvedNovel | None:
     return resolve(url) if url is not None else None
 
 
+def resolve_file(rel: str) -> ResolvedNovel | None:
+    """Resolve a library-relative file path (e.g. "uploads/Yurify/foo.txt") to its
+    metadata-backed novel record, so opening subfolder uploads from the file
+    browser preserves full metadata, synopsis, and yurified status."""
+    cleaned = rel.strip().lstrip("/")
+    for url, record in _records().items():
+        if record.file == cleaned:
+            return resolve(url)
+    return None
+
+
 def resolve_path(rawid: str) -> ResolvedNovel | None:
     """Resolve a raw browse path (e.g. "GL/foo.txt") to a readable novel, or None.
 

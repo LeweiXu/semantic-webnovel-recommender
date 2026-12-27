@@ -372,18 +372,30 @@ def local_synopsis(path: Path) -> Chapter | None:
     source_index = text.find("\n来源：")
     if source_index < 0:
         source_index = text.find("来源：")
-    if source_index < 0:
-        return None
-    start = text.find("\n", source_index + 1)
-    if start < 0:
-        return None
-    end = text.find(divider, start)
-    if end < 0:
-        # Without a generated divider there is no reliable synopsis boundary.
-        # Treating the rest of the file as synopsis bypasses chapter windowing
-        # and can send an entire novel to the frontend.
-        return None
-    raw = text[start:end if end >= 0 else None].strip()
+    if source_index >= 0:
+        start = text.find("\n", source_index + 1)
+        if start < 0:
+            return None
+        end = text.find(divider, start)
+        if end < 0:
+            return None
+        raw = text[start:end].strip()
+    else:
+        # Yurifier-style exports strip scraper metadata lines (including 来源：)
+        # and keep 标题：/作者：/状态： followed by the synopsis before the divider.
+        end = text.find(divider)
+        if end < 0 or not text.lstrip().startswith(("标题：", "标题:")):
+            return None
+        kept = []
+        in_header = True
+        for line in text[:end].splitlines():
+            stripped = line.strip()
+            if in_header and stripped.startswith(("标题：", "标题:", "作者：", "作者:", "状态：", "状态:", "分类：", "分类:")):
+                continue
+            if stripped:
+                in_header = False
+            kept.append(line.rstrip())
+        raw = "\n".join(kept).strip()
     if not raw:
         return None
     lines = [line.rstrip() for line in raw.splitlines()]

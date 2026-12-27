@@ -19,9 +19,9 @@ from webnovel.library import chapters_from_text, decode_text, detect_language
 
 import backup
 import novels
-import user_library
 
 UPLOADS_CATEGORY = "uploads"
+YURIFY_SUBDIR = "Yurify"
 
 
 def _safe_filename(name: str) -> str:
@@ -246,22 +246,21 @@ def resync_record(old_rel: str, new_rel: str | None) -> bool:
 def sync_yurified(
     entries: list[dict] | None = None,
     *,
-    default_username: str = "lingwei",
     sync: bool = True,
 ) -> list[dict]:
-    """Upsert metadata and shelf entries for .txt files under library/uploads/yurified/.
+    """Upsert metadata records for .txt files under library/uploads/Yurify/.
 
     When ``entries`` is omitted, scans every ``.txt`` file currently inside
-    ``library/uploads/yurified/``. For each file, looks up the matching
+    ``library/uploads/Yurify/``. For each file, looks up the matching
     non-yurified original novel in the library by exact filename so rewrite
     progress (``rewritten / total``) and the link to the original are computed
-    directly from the library.
+    directly from the library. Does not modify any user's personal shelf.
     """
     root = category_dir(UPLOADS_CATEGORY)
-    yuri_dir = root / "yurified"
+    yuri_dir = root / YURIFY_SUBDIR
     if entries is None:
         entries = (
-            [{"file": f"{UPLOADS_CATEGORY}/yurified/{p.name}"}
+            [{"file": f"{UPLOADS_CATEGORY}/{YURIFY_SUBDIR}/{p.name}"}
              for p in sorted(yuri_dir.glob("*.txt")) if p.is_file()]
             if yuri_dir.is_dir() else []
         )
@@ -353,16 +352,6 @@ def sync_yurified(
         changed = True
 
         slug = f"{UPLOADS_CATEGORY}/{path.stem}"
-        username = str(item.get("username") or default_username).strip()
-        if username:
-            lib = user_library.load(username)
-            if slug not in lib["removed"]:
-                lang = detect_language("".join(ch.body for ch in chapters[:3])[:2000])
-                user_library.add(
-                    username, slug, url=url, title=record.title,
-                    kind="novel", language=lang, unarchive=False,
-                )
-
         results.append({
             "id": slug,
             "url": url,
@@ -474,12 +463,11 @@ def main(argv: list[str] | None = None) -> int:
     elif args[0] == "import":
         result = _cli_import(Path(args[1]))
     elif args[0] == "sync-yurified":
-        if len(args) > 1 and not args[1].startswith("--"):
+        if len(args) > 1:
             manifest = json.loads(Path(args[1]).read_text(encoding="utf-8"))
             result = sync_yurified(manifest, sync=False)
         else:
-            user = args[2] if len(args) > 2 and args[1] == "--user" else "lingwei"
-            result = sync_yurified(None, default_username=user, sync=False)
+            result = sync_yurified(None, sync=False)
     else:
         result = _cli_move(Path(args[1]))
     if args[0] != "names":

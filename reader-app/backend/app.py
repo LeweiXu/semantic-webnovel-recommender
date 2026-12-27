@@ -219,11 +219,11 @@ def _shelf_id_for_url(url: str, records: dict) -> str | None:
 
 
 def _yurified_info(record, records, resolved=None) -> YurifiedInfo | None:
-    """Build YurifiedInfo for a record under uploads/yurified/, resolving the
+    """Build YurifiedInfo for a record under uploads/Yurify/, resolving the
     matching non-yurified original by exact filename."""
     if record is None:
         return None
-    is_yuri_file = (record.file or "").startswith("uploads/yurified/")
+    is_yuri_file = (record.file or "").lower().startswith("uploads/yurify/")
     if not (isinstance(record.yurified, dict) or is_yuri_file):
         return None
     stored = record.yurified if isinstance(record.yurified, dict) else {}

@@ -93,7 +93,7 @@ def find_original_for_yurified(
     for rec in pool.values():
         if not rec.file:
             continue
-        if rec.file.lower().startswith("uploads/yurify/"):
+        if rec.file.lower().startswith("uploads/yurified/"):
             continue
         if Path(rec.file).name != filename:
             continue

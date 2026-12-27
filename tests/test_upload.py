@@ -186,7 +186,7 @@ class YurifiedSyncTests(unittest.TestCase):
             root = Path(directory)
             lib_root = root / "library"
             data_dir = root / "data"
-            yuri_dir = lib_root / "uploads" / "Yurify"
+            yuri_dir = lib_root / "uploads" / "Yurified"
             yuri_dir.mkdir(parents=True)
             book = yuri_dir / "demo_gl.txt"
             book.write_text("第1章 初遇\n\n第一段。\n", encoding="utf-8")
@@ -196,7 +196,7 @@ class YurifiedSyncTests(unittest.TestCase):
                  patch.object(user_library, "LIBRARY_DIR", data_dir / "user_library"), \
                  patch.object(novels, "local_path", lambda rec: lib_root / rec.file if rec.file else None):
                 first = upload_api.sync_yurified([{
-                    "file": "uploads/Yurify/demo_gl.txt",
+                    "file": "uploads/Yurified/demo_gl.txt",
                     "title": "测试书",
                     "author": "某作者",
                     "status": "rewriting",
@@ -213,7 +213,7 @@ class YurifiedSyncTests(unittest.TestCase):
                 shelf = user_library.load("lingwei")
                 self.assertEqual(shelf["items"], {})
 
-                rec = store.load_category("uploads")["upload:uploads/Yurify/demo_gl.txt"]
+                rec = store.load_category("uploads")["upload:uploads/Yurified/demo_gl.txt"]
                 self.assertEqual(rec.status, "连载")
                 self.assertIn("yurified", rec.tags)
                 self.assertEqual(len(novels.chapters_for(rec.url, rec)), 1)
@@ -226,7 +226,7 @@ class YurifiedSyncTests(unittest.TestCase):
 
                 # Re-sync as complete preserves url and updates progress metadata.
                 second = upload_api.sync_yurified([{
-                    "file": "uploads/Yurify/demo_gl.txt",
+                    "file": "uploads/Yurified/demo_gl.txt",
                     "title": "测试书",
                     "author": "某作者",
                     "status": "complete",
@@ -264,7 +264,7 @@ class YurifiedSyncTests(unittest.TestCase):
                 file="52shuku/yanqing/2023-02/书名_作者_完结.txt",
             )
 
-            yuri_dir = lib_root / "uploads" / "Yurify"
+            yuri_dir = lib_root / "uploads" / "Yurified"
             yuri_dir.mkdir(parents=True)
             yuri_file = yuri_dir / "书名_作者_完结.txt"
             yuri_file.write_text("文案\n简介内容。\n第1章 一\n改写正文。\n", encoding="utf-8")
@@ -298,7 +298,7 @@ class YurifiedSyncTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             lib_root = root / "library"
-            yuri_dir = lib_root / "uploads" / "Yurify"
+            yuri_dir = lib_root / "uploads" / "Yurified"
             yuri_dir.mkdir(parents=True)
             long_syn = "这是一段很长的百合改写文案。" * 50  # > 700 chars
             book = yuri_dir / "长文案书_作者_完结.txt"
@@ -315,7 +315,7 @@ class YurifiedSyncTests(unittest.TestCase):
                  patch.object(novels, "local_path", lambda rec: lib_root / rec.file if rec.file else None), \
                  patch.object(novels, "_records", lambda: store.load_category("uploads")):
                 upload_api.sync_yurified(None, sync=False)
-                resolved = novels.resolve_file("uploads/Yurify/长文案书_作者_完结.txt")
+                resolved = novels.resolve_file("uploads/Yurified/长文案书_作者_完结.txt")
                 self.assertIsNotNone(resolved)
                 self.assertIsNotNone(resolved.record)
                 self.assertEqual(resolved.synopsis, long_syn)

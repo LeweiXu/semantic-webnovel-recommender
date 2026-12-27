@@ -21,7 +21,7 @@ import backup
 import novels
 
 UPLOADS_CATEGORY = "uploads"
-YURIFY_SUBDIR = "Yurify"
+YURIFY_SUBDIR = "Yurified"
 
 
 def _safe_filename(name: str) -> str:

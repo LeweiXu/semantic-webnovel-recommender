@@ -244,21 +244,30 @@ def resync_record(old_rel: str, new_rel: str | None) -> bool:
 
 
 def sync_yurified(
-    entries: list[dict],
+    entries: list[dict] | None = None,
     *,
     default_username: str = "lingwei",
     sync: bool = True,
 ) -> list[dict]:
     """Upsert metadata and shelf entries for .txt files under library/uploads/yurified/.
 
-    Each entry expects ``file`` (e.g. ``"uploads/yurified/<slug>.txt"``) plus
-    optional ``title``, ``author``, ``status`` (``"rewriting"`` or ``"complete"``),
-    ``rewritten`` (int), ``total`` (int), ``tier`` (str), and ``username``.
-    Keeps a stable ``upload:<file>`` URL across incremental chapter updates so
-    reading progress and bookmarks are preserved.
+    When ``entries`` is omitted, scans every ``.txt`` file currently inside
+    ``library/uploads/yurified/``. For each file, looks up the matching
+    non-yurified original novel in the library by exact filename so rewrite
+    progress (``rewritten / total``) and the link to the original are computed
+    directly from the library.
     """
     root = category_dir(UPLOADS_CATEGORY)
+    yuri_dir = root / "yurified"
+    if entries is None:
+        entries = (
+            [{"file": f"{UPLOADS_CATEGORY}/yurified/{p.name}"}
+             for p in sorted(yuri_dir.glob("*.txt")) if p.is_file()]
+            if yuri_dir.is_dir() else []
+        )
+
     records = load_category(UPLOADS_CATEGORY)
+    all_recs = novels.all_records()
     results: list[dict] = []
     changed = False
 
@@ -277,31 +286,49 @@ def sync_yurified(
         raw = path.read_bytes()
         text = decode_text(raw)
         chapters = chapters_from_text(text)
+        rewritten_body = novels.body_chapter_count(chapters)
         guess = detect(path.name, raw)
+
+        orig = novels.find_original_for_yurified(path.name, all_recs)
+        orig_slug = novels.slug_for(orig) if orig is not None else None
+        orig_total = 0
+        if orig is not None:
+            orig_chapters = novels.chapters_for(orig.url, orig)
+            orig_total = novels.body_chapter_count(orig_chapters) or (orig.chapter_count or 0)
 
         url = f"upload:{rel}"
         existing = records.get(url)
-        yuri_status = "complete" if item.get("status") == "complete" else "rewriting"
-        rewritten = int(item.get("rewritten") or 0)
-        total = int(item.get("total") or 0)
-        tier = str(item.get("tier") or "").strip()
+        total = int(item.get("total") or 0) or orig_total or rewritten_body
+        rewritten = int(item.get("rewritten") or 0) or rewritten_body
+        if item.get("status") in ("rewriting", "complete"):
+            yuri_status = item["status"]
+        elif total > 0 and rewritten >= total:
+            yuri_status = "complete"
+        else:
+            yuri_status = "rewriting"
+        tier = str(item.get("tier") or (existing.yurified.get("tier", "") if existing and existing.yurified else "")).strip()
         yurified_meta = {
             "status": yuri_status,
             "rewritten": rewritten,
             "total": total,
             "tier": tier,
+            "original_slug": orig_slug,
+            "original_title": orig.title if orig is not None else "",
         }
 
         title = (str(item.get("title") or "").strip()
+                 or (orig.title if orig and orig.title else "")
                  or (existing.title if existing else "")
                  or guess["title"])
         author = (str(item.get("author") or "").strip()
+                  or (orig.author if orig and orig.author else "")
                   or (existing.author if existing else "")
                   or guess["author"])
         synopsis = (str(item.get("synopsis") or "").strip()
                     or (existing.synopsis if existing else "")
+                    or (orig.synopsis if orig and orig.synopsis else "")
                     or guess["synopsis"])
-        tags = list(existing.tags) if existing else []
+        tags = list(existing.tags) if existing else (list(orig.tags) if orig else [])
         if "yurified" not in [t.lower() for t in tags]:
             tags.insert(0, "yurified")
 
@@ -447,8 +474,12 @@ def main(argv: list[str] | None = None) -> int:
     elif args[0] == "import":
         result = _cli_import(Path(args[1]))
     elif args[0] == "sync-yurified":
-        manifest = json.loads(Path(args[1]).read_text(encoding="utf-8"))
-        result = sync_yurified(manifest, sync=False)
+        if len(args) > 1 and not args[1].startswith("--"):
+            manifest = json.loads(Path(args[1]).read_text(encoding="utf-8"))
+            result = sync_yurified(manifest, sync=False)
+        else:
+            user = args[2] if len(args) > 2 and args[1] == "--user" else "lingwei"
+            result = sync_yurified(None, default_username=user, sync=False)
     else:
         result = _cli_move(Path(args[1]))
     if args[0] != "names":

@@ -241,6 +241,60 @@ class YurifiedSyncTests(unittest.TestCase):
                 self.assertEqual(rec2.yurified["status"], "complete")
                 self.assertEqual(rec2.chapter_count, 2)
 
+    def test_sync_yurified_matches_original_by_exact_filename_and_computes_progress(self) -> None:
+        import novels
+        import user_library
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            lib_root = root / "library"
+            data_dir = root / "data"
+            orig_dir = lib_root / "52shuku" / "yanqing" / "2023-02"
+            orig_dir.mkdir(parents=True)
+            orig_file = orig_dir / "书名_作者_完结.txt"
+            orig_file.write_text(
+                "文案\n简介内容。\n第1章 一\n正文。\n第2章 二\n正文。\n第3章 三\n正文。\n",
+                encoding="utf-8",
+            )
+            orig_rec = store.NovelRecord(
+                url="https://www.52shuku.net/yanqing/orig.html",
+                category="yanqing",
+                title="书名",
+                author="作者",
+                chapter_count=3,
+                synopsis="原版简介。",
+                tags=["古言"],
+                file="52shuku/yanqing/2023-02/书名_作者_完结.txt",
+            )
+
+            yuri_dir = lib_root / "uploads" / "yurified"
+            yuri_dir.mkdir(parents=True)
+            yuri_file = yuri_dir / "书名_作者_完结.txt"
+            yuri_file.write_text("文案\n简介内容。\n第1章 一\n改写正文。\n", encoding="utf-8")
+
+            a, b, c = _library(lib_root)
+            with a, b, c, \
+                 patch.object(user_library, "LIBRARY_DIR", data_dir / "user_library"), \
+                 patch.object(novels, "all_records", lambda: {orig_rec.url: orig_rec}), \
+                 patch.object(novels, "local_path", lambda rec: lib_root / rec.file if rec.file else None):
+                # Directory scan with entries=None automatically computes 1/3 against original!
+                synced = upload_api.sync_yurified(None, default_username="lingwei", sync=False)
+                self.assertEqual(len(synced), 1)
+                y = synced[0]["yurified"]
+                self.assertEqual(y["status"], "rewriting")
+                self.assertEqual((y["rewritten"], y["total"]), (1, 3))
+                self.assertEqual(y["original_slug"], "yanqing/书名_作者_完结")
+                self.assertEqual(y["original_title"], "书名")
+
+                # Once all 3 chapters are present, status flips automatically to complete.
+                yuri_file.write_text(
+                    "文案\n简介。\n第1章 一\n改写。\n第2章 二\n改写。\n第3章 三\n改写。\n",
+                    encoding="utf-8",
+                )
+                synced2 = upload_api.sync_yurified(None, default_username="lingwei", sync=False)
+                self.assertEqual(synced2[0]["yurified"]["status"], "complete")
+                self.assertEqual((synced2[0]["yurified"]["rewritten"], synced2[0]["yurified"]["total"]), (3, 3))
+
 
 if __name__ == "__main__":
     unittest.main()

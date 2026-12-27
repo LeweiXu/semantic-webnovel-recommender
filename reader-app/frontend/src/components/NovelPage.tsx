@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type NovelDetail } from "../api/client";
 import { useReader } from "../store/reader";
-import { currentRoute } from "../routing";
+import { currentRoute, linkProps, novelPath } from "../routing";
 import { PagedChapterList } from "./PagedChapterList";
 import { formatCount } from "../format";
 
@@ -50,6 +50,18 @@ export function NovelPage() {
     ? `${novel.synopsis.slice(0, SYNOPSIS_CAP)}…`
     : novel.synopsis;
 
+  const yuri = novel.yurified ?? null;
+  const visibleTags = novel.tags.filter(
+    (t) => !(yuri && t.toLowerCase() === "yurified"),
+  );
+  const yuriBadge = yuri
+    ? yuri.status === "rewriting"
+      ? yuri.total > 0
+        ? `Yurified · ${yuri.rewritten}/${yuri.total} chapters rewritten`
+        : "Yurified · Rewriting"
+      : "Yurified · Complete"
+    : null;
+
   return (
     <div className="scroll-root">
       <div className="novel-page">
@@ -62,9 +74,16 @@ export function NovelPage() {
             {novel.total_words ? ` · ${formatCount(novel.total_words)} words` : ""}
             {avgWords ? ` · ${formatCount(avgWords)} per chapter` : ""}
           </p>
-          {novel.tags.length > 0 && (
+          {(yuriBadge || visibleTags.length > 0) && (
             <div className="novel-page-tags">
-              {novel.tags.map((t) => (
+              {yuriBadge && (
+                <span
+                  className={`lib-tag lib-tag-yurified${yuri?.status === "rewriting" ? " is-rewriting" : ""}`}
+                >
+                  {yuriBadge}
+                </span>
+              )}
+              {visibleTags.map((t) => (
                 <span key={t} className="lib-tag">{t}</span>
               ))}
             </div>
@@ -73,6 +92,11 @@ export function NovelPage() {
             <button className="btn-seal" onClick={() => openNovel(novel.slug)}>
               {resumeLabel}
             </button>
+            {yuri?.original_slug && (
+              <a className="btn-outline" {...linkProps(novelPath(yuri.original_slug))}>
+                Original version
+              </a>
+            )}
             {novel.download_path && (
               <button
                 className="btn-outline"

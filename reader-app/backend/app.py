@@ -218,6 +218,43 @@ def _shelf_id_for_url(url: str, records: dict) -> str | None:
     return None
 
 
+def _yurified_info(record, records, resolved=None) -> YurifiedInfo | None:
+    """Build YurifiedInfo for a record under uploads/yurified/, resolving the
+    matching non-yurified original by exact filename."""
+    if record is None:
+        return None
+    is_yuri_file = (record.file or "").startswith("uploads/yurified/")
+    if not (isinstance(record.yurified, dict) or is_yuri_file):
+        return None
+    stored = record.yurified if isinstance(record.yurified, dict) else {}
+    orig = novels.find_original_for_yurified(Path(record.file).name, records) if record.file else None
+    orig_slug = novels.slug_for(orig) if orig is not None else stored.get("original_slug")
+    orig_title = (orig.title if orig is not None else stored.get("original_title", "")) or ""
+
+    if resolved is not None:
+        rewritten = novels.body_chapter_count(resolved.chapters)
+        total = (
+            novels.body_chapter_count(novels.chapters_for(orig.url, orig))
+            if orig is not None
+            else int(stored.get("total") or rewritten)
+        )
+    else:
+        rewritten = int(stored.get("rewritten") or record.chapter_count or 0)
+        total = int(stored.get("total") or (orig.chapter_count if orig and orig.chapter_count else rewritten))
+
+    status = "complete" if (total > 0 and rewritten >= total) else (stored.get("status") or "rewriting")
+    if total > 0 and rewritten < total:
+        status = "rewriting"
+    return YurifiedInfo(
+        status=status,
+        rewritten=rewritten,
+        total=total,
+        tier=str(stored.get("tier") or ""),
+        original_slug=orig_slug,
+        original_title=orig_title,
+    )
+
+
 @app.get("/api/library/shelf", response_model=list[ShelfItem])
 def shelf(username: str = Depends(current_user)) -> list[ShelfItem]:
     records = novels.all_records()
@@ -251,15 +288,7 @@ def shelf(username: str = Depends(current_user)) -> list[ShelfItem]:
         # A raw file / doc lives on disk already; a "novel" is only usable once
         # its metadata record has a downloaded file (still downloading otherwise).
         downloaded = kind != "novel" or (record is not None and record.downloaded)
-        yurified = None
-        if record is not None and isinstance(record.yurified, dict):
-            yurified = YurifiedInfo(**record.yurified)
-        elif record is not None and (record.file or "").startswith("uploads/yurified/"):
-            yurified = YurifiedInfo(
-                status="complete",
-                rewritten=record.chapter_count or 0,
-                total=record.chapter_count or 0,
-            )
+        yurified = _yurified_info(record, records)
         total = prog.get("total")
         if record is not None and yurified is not None and record.chapter_count:
             total = record.chapter_count
@@ -893,6 +922,7 @@ def novel_detail(nid: str, username: str | None = Depends(optional_user)) -> Nov
         chapter_pattern=resolved.chapter_pattern,
         chapter_examples=resolved.chapter_examples or [],
         download_path=_download_path(resolved),
+        yurified=_yurified_info(resolved.record, novels.all_records(), resolved=resolved),
     )
 
 

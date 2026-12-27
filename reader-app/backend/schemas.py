@@ -45,6 +45,8 @@ class YurifiedInfo(BaseModel):
     rewritten: int = 0
     total: int = 0
     tier: str = ""
+    original_slug: str | None = None
+    original_title: str = ""
 
 
 class ShelfItem(BaseModel):
@@ -131,6 +133,7 @@ class NovelDetail(BaseModel):
     chapter_examples: list[str] = []
     # Browse-relative path of the source .txt, when it can be downloaded.
     download_path: str | None = None
+    yurified: YurifiedInfo | None = None
 
 
 class ChapterContent(BaseModel):

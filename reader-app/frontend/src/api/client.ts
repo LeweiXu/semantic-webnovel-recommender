@@ -48,6 +48,8 @@ export interface YurifiedInfo {
   rewritten: number;
   total: number;
   tier: string;
+  original_slug?: string | null;
+  original_title?: string;
 }
 
 export interface ShelfItem {
@@ -118,6 +120,7 @@ export interface NovelDetail {
   chapter_pattern: string | null;
   chapter_examples: string[];
   download_path: string | null; // source .txt, when it can be downloaded
+  yurified?: YurifiedInfo | null;
 }
 
 export interface JoinLinesResult {

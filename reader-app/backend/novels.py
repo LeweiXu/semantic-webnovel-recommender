@@ -79,6 +79,36 @@ def _records() -> dict[str, NovelRecord]:
         return _records_cache
 
 
+def find_original_for_yurified(
+    filename: str,
+    records: dict[str, NovelRecord] | None = None,
+) -> NovelRecord | None:
+    """Find the non-yurified original NovelRecord matching `filename` exactly.
+
+    Prefers crawled catalogue stores (e.g. 52shuku/yanqing) over other uploads
+    subfolders, and never matches files inside uploads/yurified/.
+    """
+    pool = _records() if records is None else records
+    fallback: NovelRecord | None = None
+    for rec in pool.values():
+        if not rec.file:
+            continue
+        if rec.file.startswith("uploads/yurified/"):
+            continue
+        if Path(rec.file).name != filename:
+            continue
+        if rec.category != "uploads":
+            return rec
+        if fallback is None:
+            fallback = rec
+    return fallback
+
+
+def body_chapter_count(chapters: list[Chapter]) -> int:
+    """Count numbered/story chapters, excluding synthetic Front matter."""
+    return sum(1 for ch in chapters if ch.title != "Front matter")
+
+
 def all_records() -> dict[str, NovelRecord]:
     """Cached {url: NovelRecord} across every store (incl. uploads)."""
     return _records()

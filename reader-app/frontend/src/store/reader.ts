@@ -53,6 +53,7 @@ interface ReaderState {
     location?: OpenLocation,
     updateUrl?: boolean | "replace",
   ) => Promise<void>;
+  refreshNovel: () => Promise<void>;
   loadChapter: (idx: number, annotate: boolean) => Promise<ChapterContent | null>;
   setFurthest: (idx: number) => void;
   setCurrent: (idx: number) => void;
@@ -170,6 +171,48 @@ export const useReader = create<ReaderState>((set, get) => ({
     } catch (e: any) {
       if (request !== openSequence) return;
       set({ loading: false, error: e?.message ?? "Could not open novel" });
+    }
+  },
+
+  refreshNovel: async () => {
+    const currentNovel = get().novel;
+    if (!currentNovel) return;
+    const slug = currentNovel.slug;
+    try {
+      const update = await api.novelChapters(slug, currentNovel.version ?? "");
+      if (!update.changed) return;
+      set((s) => {
+        if (!s.novel || s.novel.slug !== slug) return {};
+        const prevStubs = s.novel.chapters;
+        const nextChapters = { ...s.chapters };
+        for (const key of Object.keys(nextChapters)) {
+          const idx = Number(key);
+          if (idx === s.current) continue;
+          const prevStub = prevStubs[idx];
+          const nextStub = update.chapters[idx];
+          if (
+            !nextStub
+            || !prevStub
+            || prevStub.title !== nextStub.title
+            || prevStub.words !== nextStub.words
+          ) {
+            delete nextChapters[idx];
+          }
+        }
+        return {
+          novel: {
+            ...s.novel,
+            version: update.version,
+            total: update.total,
+            total_words: update.total_words,
+            chapters: update.chapters,
+            yurified: update.yurified ?? s.novel.yurified,
+          },
+          chapters: nextChapters,
+        };
+      });
+    } catch {
+      /* silent background refresh; try again on the next interval */
     }
   },
 

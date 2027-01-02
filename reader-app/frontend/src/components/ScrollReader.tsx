@@ -199,6 +199,7 @@ export function ScrollReader() {
   const novel = useReader((s) => s.novel)!;
   const chapters = useReader((s) => s.chapters);
   const loadChapter = useReader((s) => s.loadChapter);
+  const refreshNovel = useReader((s) => s.refreshNovel);
   const startPosition = useReader((s) => s.startPosition);
   const startLine = useReader((s) => s.startLine);
   const startAnchorVersion = useReader((s) => s.startAnchorVersion);
@@ -226,11 +227,38 @@ export function ScrollReader() {
   const synopsisPinyin = active.synopsisPinyin && !isEnglish;
 
   const total = novel.total;
+  const isRewriting = novel.yurified?.status === "rewriting";
 
   // Contiguous, sorted indices of the mounted chapters. Every entry has its
   // content cached before it is added, so heights never shift after mount.
   const [loaded, setLoaded] = useState<number[]>([]);
   const [popup, setPopup] = useState<PopupTarget | null>(null);
+
+  // Silently check for newly synced chapters while reading an in-progress yurified novel.
+  useEffect(() => {
+    if (!isRewriting) return;
+    const poll = () => {
+      if (document.hidden) return;
+      void refreshNovel();
+    };
+    const timer = window.setInterval(poll, 15_000);
+    const onVisibility = () => {
+      if (!document.hidden) void refreshNovel();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [isRewriting, novel.slug, refreshNovel]);
+
+  // Also check right away when the reader reaches the last currently available chapter.
+  const atLatest = loaded.length > 0 && loaded[loaded.length - 1] === total - 1;
+  useEffect(() => {
+    if (isRewriting && atLatest && !document.hidden) {
+      void refreshNovel();
+    }
+  }, [isRewriting, atLatest, refreshNovel]);
 
   const sections = useRef<Map<number, HTMLElement>>(new Map());
   const fetching = useRef<Set<number>>(new Set());
@@ -515,7 +543,13 @@ export function ScrollReader() {
             );
           })}
           {loaded[loaded.length - 1] === total - 1 && (
-            <footer className="reading-end">· 完 ·</footer>
+            <footer className="reading-end">
+              {isRewriting
+                ? novel.yurified && novel.yurified.total > 0
+                  ? `· 改写中 (${novel.yurified.rewritten}/${novel.yurified.total}) ·`
+                  : "· 改写中 ·"
+                : "· 完 ·"}
+            </footer>
           )}
           {!infiniteScroll && loaded.length > 0 && (
             <nav className="chapter-nav" aria-label="Chapter navigation">

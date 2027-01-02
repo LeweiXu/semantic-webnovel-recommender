@@ -121,6 +121,16 @@ export interface NovelDetail {
   chapter_examples: string[];
   download_path: string | null; // source .txt, when it can be downloaded
   yurified?: YurifiedInfo | null;
+  version?: string;
+}
+
+export interface NovelChaptersUpdate {
+  changed: boolean;
+  version: string;
+  total: number;
+  total_words: number;
+  chapters: ChapterStub[];
+  yurified?: YurifiedInfo | null;
 }
 
 export interface JoinLinesResult {
@@ -435,6 +445,10 @@ export const api = {
   deleteFile: (path: string) =>
     deleteJSON<FileOpResult>(`/api/file?path=${encodeURIComponent(path)}`),
   novel: (nid: string) => getJSON<NovelDetail>(`/api/novel/${encodeId(nid)}`),
+  novelChapters: (nid: string, since = "") =>
+    getJSON<NovelChaptersUpdate>(
+      `/api/novel/${encodeId(nid)}/chapters${since ? `?since=${encodeURIComponent(since)}` : ""}`,
+    ),
   joinLines: (nid: string) =>
     postJSON<JoinLinesResult>(`/api/novel/${encodeId(nid)}/join-lines`),
   chapter: (nid: string, idx: number, annotate: boolean) =>

@@ -321,6 +321,77 @@ class YurifiedSyncTests(unittest.TestCase):
                 self.assertEqual(resolved.synopsis, long_syn)
                 self.assertEqual(resolved.id, "uploads/长文案书_作者_完结")
 
+    def test_novel_chapters_live_refresh_detects_appended_chapters(self):
+        """GET /api/novel/{nid}/chapters short-circuits when unchanged and returns
+        newly synced chapters + updated yurified progress as soon as the file updates."""
+        import os
+        import app as reader_app
+        import novels
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            lib_root = root / "library"
+            yuri_dir = lib_root / "uploads" / "Yurified"
+            yuri_dir.mkdir(parents=True)
+            div = "═" * 40
+            para = "这是一段足够长的测试正文，用来模拟真实章节里的自然段落内容。" * 5
+            book = yuri_dir / "连载书_作者_完结.txt"
+            book.write_text(
+                f"标题：连载书\n作者：作者\n状态：连载\n\n文案。\n\n{div}\n\n第1章 初遇\n\n{para}\n\n第2章 相识\n\n{para}\n",
+                encoding="utf-8",
+            )
+            orig_dir = lib_root / "yanqing"
+            orig_dir.mkdir(parents=True)
+            orig_book = orig_dir / "连载书_作者_完结.txt"
+            orig_book.write_text(
+                f"标题：连载书\n作者：作者\n状态：完结\n\n文案。\n\n{div}\n\n"
+                f"第1章 初遇\n\n{para}\n\n第2章 相识\n\n{para}\n\n第3章 重逢\n\n{para}\n\n第4章 结局\n\n{para}\n",
+                encoding="utf-8",
+            )
+            orig_rec = store.NovelRecord(
+                url="https://52shuku.net/yanqing/1.html",
+                category="yanqing",
+                title="连载书",
+                author="作者",
+                chapter_count=4,
+                file="yanqing/连载书_作者_完结.txt",
+            )
+
+            a, b, c = _library(lib_root)
+            with a, b, c, \
+                 patch.object(novels, "local_path", lambda rec: lib_root / rec.file if rec.file else None), \
+                 patch.object(novels, "_records", lambda: {orig_rec.url: orig_rec, **store.load_category("uploads")}):
+                novels.invalidate_all_chapters()
+                upload_api.sync_yurified(None, sync=False)
+                slug = "uploads/连载书_作者_完结"
+                first = reader_app.novel_chapters(slug, since="")
+                self.assertTrue(first.changed)
+                self.assertTrue(first.version)
+                self.assertEqual(first.yurified.status, "rewriting")
+                self.assertEqual(first.yurified.rewritten, 2)
+                self.assertEqual(first.yurified.total, 4)
+
+                # Polling with the same version short-circuits cleanly.
+                unchanged = reader_app.novel_chapters(slug, since=first.version)
+                self.assertFalse(unchanged.changed)
+                self.assertEqual(unchanged.version, first.version)
+
+                # Append Chapter 3 and bump mtime (in case filesystem granularity is coarse).
+                book.write_text(
+                    book.read_text(encoding="utf-8") + f"\n第3章 重逢\n\n{para}\n",
+                    encoding="utf-8",
+                )
+                st = book.stat()
+                os.utime(book, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
+                upload_api.sync_yurified(None, sync=False)
+
+                updated = reader_app.novel_chapters(slug, since=first.version)
+                self.assertTrue(updated.changed)
+                self.assertNotEqual(updated.version, first.version)
+                self.assertEqual(updated.total, first.total + 1)
+                self.assertEqual(updated.yurified.rewritten, 3)
+                self.assertEqual(updated.yurified.total, 4)
+
 
 if __name__ == "__main__":
     unittest.main()

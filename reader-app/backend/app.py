@@ -42,7 +42,7 @@ from auth import current_user, optional_user, require_admin
 from ids import nid_decode, nid_encode
 from schemas import (
     ArchiveIn, BookmarkIn, BookmarkOut, BrowseListing, ChapterPatternIn, ChapterPatternOut,
-    ChapterPatternPreviewIn, ChapterStub, DefineOut, JoinLinesOut, NovelDetail,
+    ChapterPatternPreviewIn, ChapterStub, DefineOut, JoinLinesOut, NovelChaptersOut, NovelDetail,
     FileMetaIn, FileMetaOut, FileOpOut, ProgressIn, ProgressOut, ReadingItem, RenameIn, SearchItem,
     ShelfItem, SimplifyOut, YurifiedInfo,
 )
@@ -565,6 +565,35 @@ def _pattern_result(resolved, pattern: str) -> ChapterPatternOut:
 # Chapter and progress are declared before the catch-all detail route below,
 # because the ``{nid:path}`` converter is greedy and would otherwise swallow the
 # ``/chapter/{idx}`` and ``/progress`` suffixes.
+@app.get("/api/novel/{nid:path}/chapters", response_model=NovelChaptersOut)
+def novel_chapters(nid: str, since: str = Query(default="")) -> NovelChaptersOut:
+    """Lightweight chapter-list and yurified-progress refresh for live reading.
+
+    When ``since`` matches the current file/metadata mtime token, short-circuits
+    with ``changed=False`` without reading or parsing the book text.
+    """
+    if since:
+        current_version = novels.quick_version(nid)
+        if current_version and current_version == since:
+            return NovelChaptersOut(changed=False, version=current_version)
+    resolved = _resolve_or_404(nid)
+    version = novels.file_version(resolved)
+    if since and version and since == version:
+        return NovelChaptersOut(changed=False, version=version)
+    chapter_words = [count_words(c.body, resolved.language) for c in resolved.chapters]
+    return NovelChaptersOut(
+        changed=True,
+        version=version,
+        total=len(resolved.chapters),
+        total_words=sum(chapter_words),
+        chapters=[
+            ChapterStub(index=i, title=c.title, words=chapter_words[i])
+            for i, c in enumerate(resolved.chapters)
+        ],
+        yurified=_yurified_info(resolved.record, novels.all_records(), resolved=resolved),
+    )
+
+
 @app.get("/api/novel/{nid:path}/chapter/{idx}")
 def chapter(nid: str, idx: int, annotate_flag: int = Query(default=1, alias="annotate")) -> JSONResponse:
     resolved = _resolve_or_404(nid)
@@ -925,6 +954,7 @@ def novel_detail(nid: str, username: str | None = Depends(optional_user)) -> Nov
         chapter_examples=resolved.chapter_examples or [],
         download_path=_download_path(resolved),
         yurified=_yurified_info(resolved.record, novels.all_records(), resolved=resolved),
+        version=novels.file_version(resolved),
     )
 
 

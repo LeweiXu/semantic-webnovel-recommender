@@ -134,6 +134,16 @@ class NovelDetail(BaseModel):
     # Browse-relative path of the source .txt, when it can be downloaded.
     download_path: str | None = None
     yurified: YurifiedInfo | None = None
+    version: str = ""
+
+
+class NovelChaptersOut(BaseModel):
+    changed: bool = True
+    version: str = ""
+    total: int = 0
+    total_words: int = 0
+    chapters: list[ChapterStub] = []
+    yurified: YurifiedInfo | None = None
 
 
 class ChapterContent(BaseModel):

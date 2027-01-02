@@ -16,7 +16,7 @@ from webnovel.library import (
     Chapter, detect_language, fallback_chapters, is_section_title, local_chapters, local_path, local_synopsis,
     raw_chapters, read_text_smart,
 )
-from scripts.repo_paths import store_dirs
+from scripts.repo_paths import category_dir, store_dirs
 
 import browse
 import chapter_patterns
@@ -313,6 +313,55 @@ def _chapter_mode(chapters: list[Chapter], key: str) -> str:
         if chapters and all(is_section_title(chapter.title) for chapter in chapters)
         else "detected"
     )
+
+
+def _version_for_target(path: Path | None, record: NovelRecord | None) -> str:
+    """Stat-only version token combining file mtime and category metadata mtime."""
+    if path is None or not path.is_file():
+        return ""
+    file_mtime = path.stat().st_mtime_ns
+    meta_mtime = 0
+    if record is not None and record.category:
+        meta_path = category_dir(record.category) / "metadata.jsonl"
+        if meta_path.is_file():
+            meta_mtime = meta_path.stat().st_mtime_ns
+    return f"{file_mtime}:{meta_mtime}"
+
+
+def file_version(resolved: ResolvedNovel) -> str:
+    """Version token for a resolved novel (changes whenever its .txt or metadata changes)."""
+    if resolved.record is not None:
+        path = local_path(resolved.record)
+    else:
+        try:
+            path = browse.safe_join(resolved.id)
+        except ValueError:
+            path = None
+    return _version_for_target(path, resolved.record)
+
+
+def quick_version(nid: str) -> str | None:
+    """Fast stat-only version lookup for a frontend nid without reading file contents."""
+    url = url_for_slug(nid)
+    record = record_for_url(url) if url is not None else None
+    if record is None:
+        cleaned = nid.strip().lstrip("/")
+        for rec in _records().values():
+            if rec.file == cleaned:
+                record = rec
+                break
+    if record is None and "." in nid.rsplit("/", 1)[-1]:
+        url2 = url_for_slug(nid.rsplit(".", 1)[0])
+        record = record_for_url(url2) if url2 is not None else None
+    if record is not None:
+        return _version_for_target(local_path(record), record) or None
+    try:
+        path = browse.safe_join(nid)
+    except ValueError:
+        path = None
+    if path is not None and path.is_file() and browse.classify(path) == "text":
+        return _version_for_target(path, None) or None
+    return None
 
 
 def source_text(resolved: ResolvedNovel) -> str:

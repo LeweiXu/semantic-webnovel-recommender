@@ -320,6 +320,34 @@ export function LibraryPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dlSignature]);
 
+  // Silently refresh shelf progress while any yurified novel on the shelf is rewriting.
+  const hasRewritingYuri = shelf.some((it) => it.yurified?.status === "rewriting");
+  useEffect(() => {
+    if (!user || !hasRewritingYuri) return;
+    let alive = true;
+    const poll = () => {
+      if (document.hidden) return;
+      api
+        .shelf()
+        .then((items) => {
+          if (!alive) return;
+          setShelf(items);
+          writeShelfCache(user.username, items);
+        })
+        .catch(() => {});
+    };
+    const timer = window.setInterval(poll, 30_000);
+    const onVisibility = () => {
+      if (!document.hidden) poll();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [user, hasRewritingYuri]);
+
   const removeItem = (item: ShelfItem) => {
     setShelf((cur) => cur.filter((it) => it.id !== item.id)); // optimistic
     api

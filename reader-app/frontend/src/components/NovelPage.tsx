@@ -39,6 +39,46 @@ export function NovelPage() {
     };
   }, [id]);
 
+  // Silently keep chapter list and progress badge fresh while a yurified novel is rewriting.
+  const isRewriting = novel?.yurified?.status === "rewriting";
+  const novelSlug = novel?.slug ?? "";
+  const novelVersion = novel?.version ?? "";
+  useEffect(() => {
+    if (!isRewriting || !novelSlug) return;
+    let alive = true;
+    const poll = () => {
+      if (document.hidden) return;
+      api
+        .novelChapters(novelSlug, novelVersion)
+        .then((update) => {
+          if (!alive || !update.changed) return;
+          setNovel((cur) =>
+            cur && cur.slug === novelSlug
+              ? {
+                  ...cur,
+                  version: update.version,
+                  total: update.total,
+                  total_words: update.total_words,
+                  chapters: update.chapters,
+                  yurified: update.yurified ?? cur.yurified,
+                }
+              : cur,
+          );
+        })
+        .catch(() => {});
+    };
+    const timer = window.setInterval(poll, 15_000);
+    const onVisibility = () => {
+      if (!document.hidden) poll();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [isRewriting, novelSlug, novelVersion]);
+
   if (error) return <div className="stage-note">{error}</div>;
   if (!novel) return <div className="stage-note">Opening…</div>;
 
